@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f5f3ef">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Трекер состояний и активности — фиксируй события и смотри динамику">
+<title>Трекер состояний</title>
+<link rel="manifest" href='data:application/manifest+json,{"name":"Трекер состояний","short_name":"Трекер","start_url":".","display":"standalone","background_color":"%23f5f3ef","theme_color":"%23f5f3ef","icons":[{"src":"data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 192 192%22><rect width=%22192%22 height=%22192%22 rx=%2240%22 fill=%22%23b8a8ff%22/><text x=%2296%22 y=%22128%22 font-size=%22110%22 text-anchor=%22middle%22 fill=%22white%22>◐</text></svg>","sizes":"192x192","type":"image/svg+xml","purpose":"any"}]}'>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip-link" href="#main-content">Перейти к основному содержимому</a>
+
+<div class="app" id="app">
+
+  <main id="main-content" class="main" tabindex="-1">
+
+    <section id="screen-onboarding" class="screen" hidden aria-labelledby="onb-title">
+      <header class="screen-head">
+        <h1 id="onb-title" class="visually-hidden">Знакомство с приложением</h1>
+      </header>
+      <div class="onboarding" data-onboarding></div>
+    </section>
+
+    <section id="screen-home" class="screen" hidden role="tabpanel" aria-labelledby="tab-home">
+      <header class="screen-head">
+        <h1 id="home-title">Привет</h1>
+        <button class="icon-btn" type="button" data-action="open-settings" aria-label="Настройки">⚙</button>
+      </header>
+      <div class="bento" data-home-grid></div>
+      <div class="home-actions">
+        <button class="btn btn-primary home-action-primary" type="button" data-action="add-event">＋ Добавить событие</button>
+        <button class="btn btn-ghost home-action-secondary" type="button" data-action="create-category">Создать категорию</button>
+      </div>
+    </section>
+
+    <section id="screen-add" class="screen" hidden aria-labelledby="add-title">
+      <header class="screen-head">
+        <button class="icon-btn" type="button" data-action="back" aria-label="Назад">←</button>
+        <h1 id="add-title">Новое событие</h1>
+      </header>
+      <form class="form" data-add-form novalidate>
+        <div class="card">
+          <label class="field-label" for="add-category">Категория</label>
+          <select class="select" id="add-category" data-field="category" required aria-required="true"></select>
+        </div>
+        <div class="card" data-fields-host></div>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit" data-action="save-event" disabled>Сохранить</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="screen-constructor" class="screen" hidden aria-labelledby="ctor-title">
+      <header class="screen-head">
+        <button class="icon-btn" type="button" data-action="back" aria-label="Назад">←</button>
+        <h1 id="ctor-title">Новая категория</h1>
+      </header>
+      <form class="form" data-ctor-form novalidate>
+        <div class="card">
+          <label class="field-label" for="ctor-name">Название</label>
+          <input class="input" type="text" id="ctor-name" maxlength="50" required aria-required="true" autocomplete="off" inputmode="text" placeholder="Например, Тренировки">
+        </div>
+        <div class="card">
+          <h2 class="field-label">Иконка</h2>
+          <div class="icon-grid" role="radiogroup" aria-label="Выбор иконки" data-icon-grid></div>
+        </div>
+        <div class="card">
+          <h2 class="field-label">Цвет</h2>
+          <div class="color-grid" role="radiogroup" aria-label="Выбор цвета" data-color-grid></div>
+        </div>
+        <div class="card">
+          <h2 class="field-label">Дополнительные поля</h2>
+          <p class="hint">Текстовое поле включено всегда. Остальные — по желанию.</p>
+          <label class="switch-row">
+            <span>Радиокнопки (варианты выбора)</span>
+            <input type="checkbox" role="switch" data-toggle="radio">
+          </label>
+          <div class="radio-builder" data-radio-builder hidden></div>
+          <label class="switch-row">
+            <span>Шкала 1–5</span>
+            <input type="checkbox" role="switch" data-toggle="slider">
+          </label>
+          <div class="sub-field" data-slider-sub hidden>
+            <label class="field-label" for="ctor-slider-label">Подпись шкалы</label>
+            <input class="input" type="text" id="ctor-slider-label" maxlength="30" placeholder="Например, Интенсивность">
+          </div>
+          <label class="switch-row">
+            <span>Длительность (часы, минуты)</span>
+            <input type="checkbox" role="switch" data-toggle="duration">
+          </label>
+        </div>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit">Создать категорию</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="screen-history" class="screen" hidden role="tabpanel" aria-labelledby="tab-history">
+      <header class="screen-head">
+        <h1 id="hist-title">История</h1>
+        <button class="icon-btn" type="button" data-action="open-filters" aria-label="Фильтры">⚲</button>
+      </header>
+      <div class="history-summary" data-history-summary aria-live="polite"></div>
+      <div class="history-list" data-history-list></div>
+    </section>
+
+    <section id="screen-filters" class="screen" hidden aria-labelledby="flt-title">
+      <header class="screen-head">
+        <button class="icon-btn" type="button" data-action="back" aria-label="Назад">←</button>
+        <h1 id="flt-title">Фильтры</h1>
+      </header>
+      <form class="form" data-filters-form novalidate>
+        <div class="card">
+          <h2 class="field-label">Категории</h2>
+          <div class="chips" role="group" aria-label="Выбор категорий" data-flt-categories></div>
+        </div>
+        <div class="card">
+          <h2 class="field-label">Диапазон дат</h2>
+          <div class="row-2">
+            <label>
+              <span class="sub-label">С</span>
+              <input class="input" type="date" data-flt="from">
+            </label>
+            <label>
+              <span class="sub-label">По</span>
+              <input class="input" type="date" data-flt="to">
+            </label>
+          </div>
+        </div>
+        <div class="card" data-flt-polarity-card>
+          <h2 class="field-label">Полярность настроения</h2>
+          <div class="chips" role="radiogroup" aria-label="Полярность настроения">
+            <label class="chip"><input type="radio" name="flt-pol" value="" checked> Любая</label>
+            <label class="chip"><input type="radio" name="flt-pol" value="pos"> Позитивные</label>
+            <label class="chip"><input type="radio" name="flt-pol" value="neg"> Негативные</label>
+          </div>
+        </div>
+        <div class="card">
+          <h2 class="field-label">Сортировка</h2>
+          <div class="chips" role="radiogroup" aria-label="Направление сортировки">
+            <label class="chip"><input type="radio" name="flt-sort" value="desc" checked> Сначала новые</label>
+            <label class="chip"><input type="radio" name="flt-sort" value="asc"> Сначала старые</label>
+          </div>
+        </div>
+        <div class="form-actions form-actions-2">
+          <button class="btn btn-ghost" type="button" data-action="reset-filters">Сбросить</button>
+          <button class="btn btn-primary" type="submit">Применить</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="screen-charts" class="screen" hidden role="tabpanel" aria-labelledby="tab-charts">
+      <header class="screen-head">
+        <h1 id="ch-title">Графики</h1>
+      </header>
+      <div class="period-switch" role="tablist" aria-label="Период" data-period-switch>
+        <button class="period-btn" type="button" role="tab" data-period="day">День</button>
+        <button class="period-btn is-active" type="button" role="tab" aria-selected="true" data-period="week">Неделя</button>
+        <button class="period-btn" type="button" role="tab" data-period="month">Месяц</button>
+        <button class="period-btn" type="button" role="tab" data-period="all">Всё</button>
+      </div>
+      <div class="charts-grid" data-charts-grid></div>
+    </section>
+
+    <section id="screen-settings" class="screen" hidden aria-labelledby="set-title">
+      <header class="screen-head">
+        <button class="icon-btn" type="button" data-action="back" aria-label="Назад">←</button>
+        <h1 id="set-title">Настройки</h1>
+      </header>
+      <div class="card">
+        <h2 class="field-label">Тема оформления</h2>
+        <div class="theme-grid" role="radiogroup" aria-label="Выбор темы" data-theme-grid></div>
+      </div>
+      <div class="card">
+        <h2 class="field-label" id="categories-heading">Категории</h2>
+        <p class="hint">Последнюю оставшуюся категорию удалить нельзя.</p>
+        <ul class="category-list" aria-labelledby="categories-heading" data-categories-list></ul>
+      </div>
+      <div class="card">
+        <h2 class="field-label">Данные</h2>
+        <div class="stack">
+          <button class="btn btn-ghost" type="button" data-action="export">Экспортировать данные</button>
+          <div class="row-2">
+            <label>
+              <span class="sub-label">С</span>
+              <input class="input" type="date" data-export="from">
+            </label>
+            <label>
+              <span class="sub-label">По</span>
+              <input class="input" type="date" data-export="to">
+            </label>
+          </div>
+          <button class="btn btn-ghost" type="button" data-action="import">Импортировать данные</button>
+          <input type="file" accept="application/json" hidden data-import-file>
+          <hr class="sep">
+          <label>
+            <span class="sub-label">Удалить записи до даты</span>
+            <input class="input" type="date" data-clear-before>
+          </label>
+          <button class="btn btn-danger" type="button" data-action="clear-before">Очистить до даты</button>
+          <button class="btn btn-danger" type="button" data-action="clear-all">Очистить все данные</button>
+          <hr class="sep">
+          <button class="btn btn-ghost" type="button" data-action="replay-onboarding">Показать обучение ещё раз</button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <dialog id="confirm-dialog" class="dialog" aria-labelledby="confirm-title">
+    <form method="dialog" class="dialog-inner">
+      <h2 id="confirm-title" class="dialog-title"></h2>
+      <p class="dialog-text" data-confirm-text></p>
+      <label class="dialog-check" data-confirm-check hidden>
+        <input type="checkbox" data-confirm-checkbox> <span data-confirm-check-label></span>
+      </label>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" value="cancel" data-confirm-cancel>Отмена</button>
+        <button class="btn btn-danger" type="button" value="confirm" data-confirm-yes>Подтвердить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <nav class="tab-bar" role="tablist" aria-label="Основная навигация">
+    <button class="tab-btn" type="button" role="tab" id="tab-home" data-tab="home" aria-controls="screen-home" aria-selected="true" tabindex="0">
+      <span class="tab-ico" aria-hidden="true">◐</span><span class="tab-label">Главная</span>
+    </button>
+    <button class="tab-btn" type="button" role="tab" id="tab-charts" data-tab="charts" aria-controls="screen-charts" aria-selected="false" tabindex="-1">
+      <span class="tab-ico" aria-hidden="true">◊</span><span class="tab-label">Графики</span>
+    </button>
+    <button class="tab-btn" type="button" role="tab" id="tab-history" data-tab="history" aria-controls="screen-history" aria-selected="false" tabindex="-1">
+      <span class="tab-ico" aria-hidden="true">≡</span><span class="tab-label">История</span>
+    </button>
+  </nav>
+
+</div>
+
+<div class="toast-host" data-toast-host aria-hidden="true"></div>
+<div id="aria-live-polite" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+<div id="aria-live-assertive" class="visually-hidden" aria-live="assertive" aria-atomic="true"></div>
+
+<script src="app.js"></script>
+<script>
+if('serviceWorker' in navigator){
+  const swCode = `
+    const C='tracker-v1';
+    self.addEventListener('install',e=>self.skipWaiting());
+    self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
+    self.addEventListener('fetch',e=>{
+      const r=e.request;
+      if(r.method!=='GET')return;
+      e.respondWith(fetch(r).then(res=>{caches.open(C).then(c=>{try{c.put(r,res.clone())}catch(_){}});return res}).catch(()=>caches.open(C).then(c=>c.match(r))));
+    });
+  `;
+  const blob = new Blob([swCode],{type:'text/javascript'});
+  navigator.serviceWorker.register(URL.createObjectURL(blob)).catch(()=>{});
+}
+</script>
+</body>
+</html>
