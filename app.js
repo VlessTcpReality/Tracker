@@ -3,6 +3,7 @@
 
 const ICONS_POOL = ['🍎','🌙','😊','💪','📚','💧','☕','🧘','🏃','🎵','✏️','💼','🌿','🔥','🌊','⭐','🎨','💤','🥗','🚶'];
 const COLORS_POOL = ['#ffb3b3','#ffd6a5','#fdffb6','#caffbf','#9bf6ff','#a0c4ff','#bdb2ff','#ffc6ff','#ffadad','#a8e6cf','#dcedc1','#ffd3b6'];
+const COLOR_NAMES = ['Розовый','Персиковый','Лимонный','Мятный','Голубой','Синий','Сиреневый','Лавандовый','Коралловый','Нефритовый','Фисташковый','Абрикосовый'];
 const THEMES = [
   { id: 'light', label: 'Светлая', swatch: ['#f5f3ef','#b8a8ff','#22223b'] },
   { id: 'dark', label: 'Тёмная', swatch: ['#1f1d29','#a896ff','#f5f3ef'] },
@@ -302,6 +303,20 @@ class Store {
   async deleteEvent(id) {
     await db.delete('events', id);
     this.#events = this.#events.filter(e => e.id !== id);
+    bus.emit('app:data-changed', { kind: 'events' });
+  }
+
+  async updateCategory(cat) {
+    await db.put('categories', cat);
+    const idx = this.#categories.findIndex(c => c.id === cat.id);
+    if (idx !== -1) this.#categories[idx] = cat;
+    bus.emit('app:data-changed', { kind: 'categories' });
+  }
+
+  async updateEvent(ev) {
+    await db.put('events', ev);
+    const idx = this.#events.findIndex(e => e.id === ev.id);
+    if (idx !== -1) this.#events[idx] = ev;
     bus.emit('app:data-changed', { kind: 'events' });
   }
 
@@ -976,7 +991,7 @@ class CategoryConstructorBlock {
   }
   #renderColors() {
     this.#colorGrid.innerHTML = COLORS_POOL.map((c, i) =>
-      `<button class="color-pick ${i === 0 ? 'is-active' : ''}" type="button" data-color="${eh(c)}" role="radio" aria-checked="${i === 0}" aria-label="Цвет ${eh(c)}" style="--c: ${eh(c)}"></button>`
+      `<button class="color-pick ${i === 0 ? 'is-active' : ''}" type="button" data-color="${eh(c)}" role="radio" aria-checked="${i === 0}" aria-label="${eh(COLOR_NAMES[i])}" style="--c: ${eh(c)}"></button>`
     ).join('');
   }
   #renderRadioBuilder() {
@@ -1153,6 +1168,11 @@ class HistoryBlock {
       this.render();
       return;
     }
+    const editEvt = e.target.closest('[data-edit-event]');
+    if (editEvt) {
+      bus.emit('app:navigate', { screen: 'edit-event', payload: { eventId: editEvt.dataset.editEvent } });
+      return;
+    }
     const del = e.target.closest('[data-del-event]');
     if (del) {
       const id = del.dataset.delEvent;
@@ -1253,7 +1273,10 @@ class HistoryBlock {
         ${textHtml}
         ${metaHtml}
       </div>
-      <button class="event-delete" type="button" data-del-event="${eh(ev.id)}" aria-label="Удалить запись">✕</button>
+      <div class="event-actions">
+        <button class="event-edit" type="button" data-edit-event="${eh(ev.id)}" aria-label="Редактировать запись">✏</button>
+        <button class="event-delete" type="button" data-del-event="${eh(ev.id)}" aria-label="Удалить запись">✕</button>
+      </div>
     </article>`;
   }
 }
@@ -1319,6 +1342,8 @@ class ChartsBlock {
   #periodBtns;
   #period = 'week';
 
+  static #RADIO_PALETTE = ['#a8e6cf','#ffadad','#a0c4ff','#bdb2ff','#ffd6a5','#ffc6ff','#caffbf','#9bf6ff'];
+
   constructor() {
     this.#screen = document.getElementById('screen-charts');
     this.#grid = this.#screen.querySelector('[data-charts-grid]');
@@ -1340,7 +1365,6 @@ class ChartsBlock {
 
   #selectPeriod(btn) {
     this.#period = btn.dataset.period;
-    this.#periodBtns.forEach(p => p.classList.toggle('is-active', p === btn));
     syncTabSelection(this.#periodBtns, btn);
     this.render();
   }
@@ -1349,7 +1373,7 @@ class ChartsBlock {
     const now = new Date();
     const end = new Date(now); end.setHours(23, 59, 59, 999);
     const start = new Date(end);
-    if (this.#period === 'day') start.setHours(0, 0, 0, 0);
+    if (this.#period === 'day') { start.setHours(0, 0, 0, 0); }
     else if (this.#period === 'week') { start.setDate(end.getDate() - 6); start.setHours(0, 0, 0, 0); }
     else if (this.#period === 'month') { start.setDate(end.getDate() - 29); start.setHours(0, 0, 0, 0); }
     else { return { start: null, end }; }
@@ -1357,29 +1381,11 @@ class ChartsBlock {
   }
 
   #daysList(start, end) {
-    if (!start) return [];
     const out = [];
     const d = new Date(start); d.setHours(0, 0, 0, 0);
-    const finish = new Date(end); finish.setHours(0, 0, 0, 0);
+    const finish = new Date(end); finish.setHours(23, 59, 59, 999);
     while (d <= finish) { out.push(d.toISOString().slice(0, 10)); d.setDate(d.getDate() + 1); }
     return out;
-  }
-
-  render() {
-    const { start, end } = this.#periodRange();
-    let events = store.events.slice();
-    if (start) events = events.filter(e => {
-      const t = new Date(e.timestamp);
-      return t >= start && t <= end;
-    });
-    const cats = store.categories;
-    if (!cats.length) {
-      this.#grid.innerHTML = `<div class="empty-state"><div class="empty-state-title">Нет категорий</div></div>`;
-      return;
-    }
-    const days = start ? this.#daysList(start, end) : this.#allDays(events);
-    const html = cats.map(c => this.#cardForCategory(c, events.filter(e => e.categoryId === c.id), days)).join('');
-    this.#grid.innerHTML = html;
   }
 
   #allDays(events) {
@@ -1390,29 +1396,91 @@ class ChartsBlock {
     return this.#daysList(new Date(min + 'T00:00:00'), new Date(max + 'T00:00:00'));
   }
 
+  #plural(n, one, few, many) {
+    const m = n % 100;
+    if (m >= 11 && m <= 19) return many;
+    const r = n % 10;
+    if (r === 1) return one;
+    if (r >= 2 && r <= 4) return few;
+    return many;
+  }
+
+  #buildStats(cat, evs) {
+    if (!evs.length) return '0 записей';
+    const parts = [`${evs.length}\u00a0${this.#plural(evs.length, 'запись', 'записи', 'записей')}`];
+    if (cat.hasSlider) {
+      const vals = evs.map(e => e.sliderValue).filter(v => Number.isFinite(v));
+      if (vals.length) {
+        const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+        parts.push(`ср.\u00a0${avg.toFixed(1)}/5`);
+      }
+    }
+    if (cat.hasDuration) {
+      const mins = evs.map(e => parseDuration(e.durationValue) ?? 0).reduce((a, b) => a + b, 0);
+      if (mins > 0) {
+        const h = Math.floor(mins / 60), m = mins % 60;
+        parts.push(`итого\u00a0${h > 0 ? `${h}ч` : ''}${m > 0 ? `\u00a0${m}м` : ''}`);
+      }
+    }
+    if (cat.hasRadio) {
+      const counts = new Map();
+      evs.forEach(e => { if (e.radioValue) counts.set(e.radioValue, (counts.get(e.radioValue) ?? 0) + 1); });
+      let maxK = null, maxV = 0;
+      counts.forEach((v, k) => { if (v > maxV) { maxV = v; maxK = k; } });
+      if (maxK) parts.push(`чаще: ${maxK.slice(0, 12)}`);
+    }
+    return parts.join(' · ');
+  }
+
+  render() {
+    const { start, end } = this.#periodRange();
+    const allEvts = store.events;
+    const periodEvts = start
+      ? allEvts.filter(e => { const t = new Date(e.timestamp); return t >= start && t <= end; })
+      : allEvts;
+    const cats = store.categories;
+
+    if (!cats.length) {
+      this.#grid.innerHTML = `<div class="empty-state"><div class="empty-state-title">Нет категорий</div></div>`;
+      return;
+    }
+    if (!allEvts.length) {
+      this.#grid.innerHTML = `<div class="empty-state"><div class="empty-state-ico" aria-hidden="true">◊</div><div class="empty-state-title">Добавь первые записи</div></div>`;
+      return;
+    }
+
+    const days = start ? this.#daysList(start, end) : this.#allDays(allEvts);
+    this.#grid.innerHTML = cats
+      .map(cat => this.#cardForCategory(cat, periodEvts.filter(e => e.categoryId === cat.id), days))
+      .join('');
+  }
+
   #cardForCategory(cat, evs, days) {
+    const stats = this.#buildStats(cat, evs);
     const head = `<div class="chart-card-head">
       <span class="chart-card-ico" style="--ch-c: ${eh(cat.color)}55" aria-hidden="true">${eh(cat.icon)}</span>
-      <div style="min-inline-size: 0; flex: 1;">
+      <div style="min-inline-size:0;flex:1">
         <div class="chart-card-title">${eh(cat.name)}</div>
-        <div class="chart-card-sub">${evs.length} записей</div>
+        <div class="chart-card-sub">${eh(stats)}</div>
       </div>
     </div>`;
+
     if (!evs.length) {
-      return `<div class="chart-card">${head}<div class="chart-empty">Недостаточно данных за этот период</div></div>`;
+      return `<div class="chart-card">${head}<div class="chart-empty">Нет данных за выбранный период</div></div>`;
     }
+
+    const hasCombined = cat.hasSlider && cat.hasDuration;
+    const hasLine = cat.hasSlider && !hasCombined;
+    const hasPie = cat.hasRadio && !cat.hasSlider;
+    const hasDurBar = cat.hasDuration && !cat.hasSlider;
+
     let body = '';
-    if (cat.id === 'builtin-sleep' || (cat.hasSlider && cat.hasDuration)) {
-      body = this.#chartSleep(evs, days, cat);
-    } else if (cat.hasSlider) {
-      body = this.#chartLine(evs, days, cat);
-    } else if (cat.hasRadio) {
-      body = this.#chartPie(evs, cat);
-    } else if (cat.hasDuration) {
-      body = this.#chartBarDuration(evs, days, cat);
-    } else {
-      body = this.#chartBarCount(evs, days, cat);
-    }
+    if (hasCombined) body = this.#chartCombined(evs, days, cat);
+    else if (hasLine) body = this.#chartLine(evs, days, cat);
+    else if (hasPie) body = this.#chartPie(evs, cat);
+    else if (hasDurBar) body = this.#chartBarDuration(evs, days, cat);
+    else body = this.#chartBarCount(evs, days, cat);
+
     return `<div class="chart-card">${head}${body}</div>`;
   }
 
@@ -1420,103 +1488,175 @@ class ChartsBlock {
     return `<svg class="chart-svg" viewBox="0 0 320 160" role="img" aria-label="${eh(label)}" preserveAspectRatio="none">${inner}</svg>`;
   }
 
+  #xFor(i, total, W, padX) {
+    return total > 1 ? padX + i * (W - padX * 2) / (total - 1) : W / 2;
+  }
+
   #chartLine(evs, days, cat) {
+    const W = 320, H = 160, padX = 18, padY = 22;
     const byDay = new Map();
     evs.forEach(e => {
       if (!Number.isFinite(e.sliderValue)) return;
       const d = isoDay(e.timestamp);
-      if (!byDay.has(d)) byDay.set(d, []);
-      byDay.get(d).push(e.sliderValue);
+      if (!byDay.has(d)) byDay.set(d, { vals: [], radios: [] });
+      byDay.get(d).vals.push(e.sliderValue);
+      if (e.radioValue) byDay.get(d).radios.push(e.radioValue);
     });
+
     const list = days.length ? days : Array.from(byDay.keys()).sort();
-    const points = list.map((d, i) => {
-      const vals = byDay.get(d) ?? [];
+    const pts = list.map((d, i) => {
+      const entry = byDay.get(d);
+      const vals = entry?.vals ?? [];
       const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
-      return { i, d, avg };
+      return { i, d, avg, radios: entry?.radios ?? [] };
     });
-    const valid = points.filter(p => p.avg != null);
-    if (!valid.length) return `<div class="chart-empty">Недостаточно данных за этот период</div>`;
-    const W = 320, H = 160, padX = 16, padY = 16;
-    const xStep = list.length > 1 ? (W - padX * 2) / (list.length - 1) : 0;
-    const yFor = (v) => H - padY - ((v - 1) / 4) * (H - padY * 2);
-    const path = valid.map((p, i) => `${i === 0 ? 'M' : 'L'} ${padX + p.i * xStep} ${yFor(p.avg)}`).join(' ');
-    const isMood = cat.id === 'builtin-mood';
-    const posLabel = cat.radioOptions?.[0];
+    const valid = pts.filter(p => p.avg != null);
+    if (!valid.length) return `<div class="chart-empty">Нет данных шкалы за период</div>`;
+
+    const xOf = (i) => this.#xFor(i, list.length, W, padX);
+    const yOf = (v) => H - padY - ((v - 1) / 4) * (H - padY * 2);
+
+    const hasRadioCtx = cat.hasRadio && (cat.radioOptions?.length ?? 0) >= 2;
+    const radioMap = hasRadioCtx
+      ? new Map(cat.radioOptions.map((opt, i) => [opt, ChartsBlock.#RADIO_PALETTE[i % ChartsBlock.#RADIO_PALETTE.length]]))
+      : null;
+
+    const gridLines = [1, 2, 3, 4, 5].map(v => {
+      const y = yOf(v).toFixed(1);
+      return `<line x1="${padX}" x2="${W - padX}" y1="${y}" y2="${y}" stroke="var(--border)" stroke-width="0.8" opacity="0.5"/>`;
+    }).join('');
+
+    const pathD = valid.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(p.i).toFixed(1)},${yOf(p.avg).toFixed(1)}`).join(' ');
+    const areaD = valid.length > 1
+      ? `M${xOf(valid[0].i).toFixed(1)},${H - padY} L${pathD.slice(1)} L${xOf(valid[valid.length - 1].i).toFixed(1)},${H - padY}Z`
+      : '';
+
+    const area = areaD ? `<path d="${areaD}" fill="${eh(cat.color)}" opacity="0.1"/>` : '';
+    const line = `<path d="${pathD}" fill="none" stroke="${eh(cat.color)}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+
     const dots = valid.map(p => {
       let fill = cat.color;
-      if (isMood) {
-        const dayEvs = evs.filter(e => isoDay(e.timestamp) === p.d);
-        const posCount = dayEvs.filter(e => e.radioValue === posLabel).length;
-        fill = posCount > dayEvs.length / 2 ? '#a8e6cf' : '#ffadad';
+      if (hasRadioCtx && radioMap && p.radios.length) {
+        const cnt = new Map();
+        p.radios.forEach(r => cnt.set(r, (cnt.get(r) ?? 0) + 1));
+        let maxV = 0, maxK = null;
+        cnt.forEach((v, k) => { if (v > maxV) { maxV = v; maxK = k; } });
+        if (maxK && radioMap.has(maxK)) fill = radioMap.get(maxK);
       }
-      return `<circle cx="${padX + p.i * xStep}" cy="${yFor(p.avg)}" r="4" fill="${eh(fill)}" stroke="var(--surface)" stroke-width="2"/>`;
+      const cx = xOf(p.i).toFixed(1), cy = yOf(p.avg).toFixed(1);
+      return `<circle cx="${cx}" cy="${cy}" r="5" fill="${eh(fill)}" stroke="var(--surface)" stroke-width="2"/>`;
     }).join('');
-    const grid = [1,2,3,4,5].map(v => `<line x1="${padX}" x2="${W - padX}" y1="${yFor(v)}" y2="${yFor(v)}" stroke="var(--border)" stroke-width="1" opacity="0.5"/>`).join('');
-    const inner = `${grid}<path d="${path}" fill="none" stroke="${eh(cat.color)}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>${dots}`;
-    return this.#svgWrap(inner, `Линейный график категории ${cat.name}`);
+
+    const avgVal = valid.reduce((s, p) => s + p.avg, 0) / valid.length;
+    const avgY = yOf(avgVal).toFixed(1);
+    const avgLine = `<line x1="${padX}" x2="${W - padX}" y1="${avgY}" y2="${avgY}" stroke="${eh(cat.color)}" stroke-width="1.2" stroke-dasharray="5 3" opacity="0.55"/>`;
+
+    const radioLegend = (hasRadioCtx && radioMap)
+      ? Array.from(radioMap.entries()).map(([label, color], i) =>
+        `<g transform="translate(${padX + i * 110},${H - 6})"><rect width="8" height="8" y="-7" rx="2" fill="${eh(color)}"/><text x="11" y="0" font-size="9" fill="var(--muted)">${eh(label.slice(0, 13))}</text></g>`
+      ).join('')
+      : '';
+
+    return this.#svgWrap(`${gridLines}${area}${avgLine}${line}${dots}${radioLegend}`, `Динамика: ${cat.name}`);
   }
 
-  #chartSleep(evs, days, cat) {
+  #chartCombined(evs, days, cat) {
+    const W = 320, H = 160, padX = 20, padY = 20;
     const byDay = new Map();
     evs.forEach(e => {
       const d = isoDay(e.timestamp);
-      if (!byDay.has(d)) byDay.set(d, { dur: [], q: [] });
-      const v = byDay.get(d);
+      if (!byDay.has(d)) byDay.set(d, { durs: [], quals: [] });
+      const entry = byDay.get(d);
       const h = durationToHours(e.durationValue);
-      if (h != null) v.dur.push(h);
-      if (Number.isFinite(e.sliderValue)) v.q.push(e.sliderValue);
+      if (h != null) entry.durs.push(h);
+      if (Number.isFinite(e.sliderValue)) entry.quals.push(e.sliderValue);
     });
+
     const list = days.length ? days : Array.from(byDay.keys()).sort();
-    if (!list.length) return `<div class="chart-empty">Недостаточно данных за этот период</div>`;
-    const W = 320, H = 160, padX = 18, padY = 18;
-    const inner = (() => {
-      const maxDur = Math.max(12, ...list.map(d => (byDay.get(d)?.dur ?? []).reduce((a, b) => a + b, 0)));
-      const bw = (W - padX * 2) / list.length;
-      const bars = list.map((d, i) => {
-        const sum = (byDay.get(d)?.dur ?? []).reduce((a, b) => a + b, 0);
-        const h = (sum / maxDur) * (H - padY * 2);
-        return `<rect x="${padX + i * bw + bw * 0.15}" y="${H - padY - h}" width="${bw * 0.7}" height="${h}" rx="3" fill="${eh(cat.color)}" opacity="0.85"/>`;
-      }).join('');
-      const yQ = (v) => padY + (1 - (v - 1) / 4) * (H - padY * 2);
-      const pts = list.map((d, i) => {
-        const arr = byDay.get(d)?.q ?? [];
-        const avg = arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
-        return { i, avg };
-      }).filter(p => p.avg != null);
-      const path = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${padX + p.i * bw + bw / 2} ${yQ(p.avg)}`).join(' ');
-      const dots = pts.map(p => `<circle cx="${padX + p.i * bw + bw / 2}" cy="${yQ(p.avg)}" r="3" fill="var(--accent)"/>`).join('');
-      return `${bars}<path d="${path}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/>${dots}`;
-    })();
-    return this.#svgWrap(inner, `График сна категории ${cat.name}`);
+    if (!list.length) return `<div class="chart-empty">Нет данных за период</div>`;
+
+    const allDurs = list.flatMap(d => byDay.get(d)?.durs ?? []);
+    const maxDur = allDurs.length > 0 ? Math.ceil(Math.max(...allDurs) * 1.25) || 1 : 12;
+    const bw = (W - padX * 2) / Math.max(list.length, 1);
+    const usableH = H - padY * 2;
+
+    const bars = list.map((d, i) => {
+      const entry = byDay.get(d);
+      const sumDur = (entry?.durs ?? []).reduce((a, b) => a + b, 0);
+      const barH = (sumDur / maxDur) * usableH;
+      const x = padX + i * bw + bw * 0.12;
+      return barH > 0
+        ? `<rect x="${x.toFixed(1)}" y="${(H - padY - barH).toFixed(1)}" width="${(bw * 0.76).toFixed(1)}" height="${barH.toFixed(1)}" rx="3" fill="${eh(cat.color)}" opacity="0.75"/>`
+        : '';
+    }).join('');
+
+    const xOf = (i) => padX + i * bw + bw / 2;
+    const yOf = (v) => padY + (1 - (v - 1) / 4) * usableH;
+
+    const qualPts = list.map((d, i) => {
+      const arr = byDay.get(d)?.quals ?? [];
+      const avg = arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
+      return { i, avg };
+    }).filter(p => p.avg != null);
+
+    const qualPath = qualPts.map((p, i) =>
+      `${i === 0 ? 'M' : 'L'}${xOf(p.i).toFixed(1)},${yOf(p.avg).toFixed(1)}`
+    ).join(' ');
+
+    const qualDots = qualPts.map(p =>
+      `<circle cx="${xOf(p.i).toFixed(1)}" cy="${yOf(p.avg).toFixed(1)}" r="4" fill="var(--accent)" stroke="var(--surface)" stroke-width="1.5"/>`
+    ).join('');
+
+    const qualLine = qualPts.length > 1
+      ? `<path d="${qualPath}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`
+      : '';
+
+    const lbl = cat.sliderLabel || 'Качество';
+    const legend = `<g transform="translate(${padX},${H - 6})"><rect width="8" height="8" y="-7" rx="2" fill="${eh(cat.color)}"/><text x="11" y="0" font-size="9" fill="var(--muted)">Длительность</text><rect x="105" width="8" height="8" y="-7" rx="2" fill="var(--accent)"/><text x="116" y="0" font-size="9" fill="var(--muted)">${eh(lbl)}</text></g>`;
+
+    return this.#svgWrap(`${bars}${qualLine}${qualDots}${legend}`, `${eh(cat.name)}: длительность и качество`);
   }
 
   #chartPie(evs, cat) {
     const counts = new Map();
-    evs.forEach(e => {
-      if (!e.radioValue) return;
-      counts.set(e.radioValue, (counts.get(e.radioValue) ?? 0) + 1);
-    });
+    evs.forEach(e => { if (e.radioValue) counts.set(e.radioValue, (counts.get(e.radioValue) ?? 0) + 1); });
     const total = Array.from(counts.values()).reduce((a, b) => a + b, 0);
-    if (!total) return `<div class="chart-empty">Недостаточно данных за этот период</div>`;
-    const entries = Array.from(counts.entries());
-    const palette = ['#a8e6cf','#ffadad','#a0c4ff','#bdb2ff','#ffd6a5'];
-    const W = 320, H = 160, cx = 90, cy = H / 2, r = 60;
+    if (!total) return `<div class="chart-empty">Нет выбранных вариантов за период</div>`;
+
+    const entries = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+    const pal = ChartsBlock.#RADIO_PALETTE;
+    const W = 320, H = 160, cx = 80, cy = H / 2, R = 60, innerR = 30;
     let acc = 0;
-    const slices = entries.map(([k, v], i) => {
-      const start = (acc / total) * Math.PI * 2 - Math.PI / 2;
+
+    const slices = entries.map(([, v], i) => {
+      const startA = (acc / total) * Math.PI * 2 - Math.PI / 2;
       acc += v;
-      const end = (acc / total) * Math.PI * 2 - Math.PI / 2;
-      const large = end - start > Math.PI ? 1 : 0;
-      const x1 = cx + r * Math.cos(start), y1 = cy + r * Math.sin(start);
-      const x2 = cx + r * Math.cos(end), y2 = cy + r * Math.sin(end);
-      return `<path d="M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${large} 1 ${x2} ${y2} Z" fill="${eh(palette[i % palette.length])}" stroke="var(--surface)" stroke-width="2"/>`;
+      const endA = (acc / total) * Math.PI * 2 - Math.PI / 2;
+      const fill = pal[i % pal.length];
+      if (entries.length === 1) {
+        return `<circle cx="${cx}" cy="${cy}" r="${R}" fill="${eh(fill)}" stroke="var(--surface)" stroke-width="2"/>
+                <circle cx="${cx}" cy="${cy}" r="${innerR}" fill="var(--surface)"/>`;
+      }
+      const large = endA - startA > Math.PI ? 1 : 0;
+      const x1 = cx + R * Math.cos(startA), y1 = cy + R * Math.sin(startA);
+      const x2 = cx + R * Math.cos(endA), y2 = cy + R * Math.sin(endA);
+      const xi1 = cx + innerR * Math.cos(endA), yi1 = cy + innerR * Math.sin(endA);
+      const xi2 = cx + innerR * Math.cos(startA), yi2 = cy + innerR * Math.sin(startA);
+      return `<path d="M${x1.toFixed(2)},${y1.toFixed(2)} A${R},${R} 0 ${large} 1 ${x2.toFixed(2)},${y2.toFixed(2)} L${xi1.toFixed(2)},${yi1.toFixed(2)} A${innerR},${innerR} 0 ${large} 0 ${xi2.toFixed(2)},${yi2.toFixed(2)}Z" fill="${eh(fill)}" stroke="var(--surface)" stroke-width="2"/>`;
     }).join('');
+
     const legend = entries.map(([k, v], i) => {
       const pct = Math.round((v / total) * 100);
-      const y = 22 + i * 22;
-      return `<g transform="translate(170, ${y})"><rect width="12" height="12" rx="3" fill="${eh(palette[i % palette.length])}"/><text x="18" y="10" font-size="11" fill="var(--text)">${eh(k.slice(0, 18))} — ${pct}%</text></g>`;
+      const y = 20 + i * 24;
+      return `<g transform="translate(160,${y})">
+        <rect width="10" height="10" rx="3" fill="${eh(pal[i % pal.length])}"/>
+        <text x="15" y="9" font-size="11" fill="var(--text)" font-weight="500">${eh(k.slice(0, 16))}</text>
+        <text x="15" y="20" font-size="9.5" fill="var(--muted)">${v}\u00a0${this.#plural(v,'раз','раза','раз')} · ${pct}%</text>
+      </g>`;
     }).join('');
-    return this.#svgWrap(slices + legend, `Распределение вариантов категории ${cat.name}`);
+
+    const totalLabel = `<text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="14" font-weight="700" fill="var(--text)">${total}</text>`;
+    return this.#svgWrap(`${slices}${totalLabel}${legend}`, `Распределение вариантов: ${cat.name}`);
   }
 
   #chartBarDuration(evs, days, cat) {
@@ -1528,31 +1668,389 @@ class ChartsBlock {
       byDay.set(d, (byDay.get(d) ?? 0) + h);
     });
     const list = days.length ? days : Array.from(byDay.keys()).sort();
-    if (!Array.from(byDay.values()).reduce((a, b) => a + b, 0)) return `<div class="chart-empty">Недостаточно данных за этот период</div>`;
-    return this.#barsSvg(list.map(d => ({ d, v: byDay.get(d) ?? 0 })), cat);
+    const arr = list.map(d => ({ d, v: byDay.get(d) ?? 0 }));
+    if (!arr.some(p => p.v > 0)) return `<div class="chart-empty">Нет данных о длительности за период</div>`;
+    return this.#barsSvg(arr, cat, `Длительность: ${cat.name}`);
   }
 
   #chartBarCount(evs, days, cat) {
     const byDay = new Map();
-    evs.forEach(e => {
-      const d = isoDay(e.timestamp);
-      byDay.set(d, (byDay.get(d) ?? 0) + 1);
-    });
+    evs.forEach(e => { const d = isoDay(e.timestamp); byDay.set(d, (byDay.get(d) ?? 0) + 1); });
     const list = days.length ? days : Array.from(byDay.keys()).sort();
-    return this.#barsSvg(list.map(d => ({ d, v: byDay.get(d) ?? 0 })), cat);
+    return this.#barsSvg(list.map(d => ({ d, v: byDay.get(d) ?? 0 })), cat, `Частота: ${cat.name}`);
   }
 
-  #barsSvg(arr, cat) {
-    if (!arr.length || !arr.some(p => p.v > 0)) return `<div class="chart-empty">Недостаточно данных за этот период</div>`;
-    const W = 320, H = 160, padX = 16, padY = 16;
+  #barsSvg(arr, cat, ariaLabel) {
+    const W = 320, H = 160, padX = 18, padY = 18;
     const max = Math.max(...arr.map(p => p.v), 1);
-    const bw = (W - padX * 2) / arr.length;
+    const nonEmpty = arr.filter(p => p.v > 0);
+    const avg = nonEmpty.length ? nonEmpty.reduce((a, b) => a + b.v, 0) / nonEmpty.length : 0;
+    const bw = (W - padX * 2) / Math.max(arr.length, 1);
+    const usableH = H - padY * 2;
+
     const bars = arr.map((p, i) => {
-      const h = (p.v / max) * (H - padY * 2);
-      return `<rect x="${padX + i * bw + bw * 0.15}" y="${H - padY - h}" width="${bw * 0.7}" height="${h}" rx="3" fill="${eh(cat.color)}"/>`;
+      const h = (p.v / max) * usableH;
+      const x = (padX + i * bw + bw * 0.12).toFixed(1);
+      const y = (H - padY - h).toFixed(1);
+      const w = (bw * 0.76).toFixed(1);
+      return h > 0
+        ? `<rect x="${x}" y="${y}" width="${w}" height="${h.toFixed(1)}" rx="3" fill="${eh(cat.color)}"/>`
+        : `<rect x="${x}" y="${(H - padY - 2).toFixed(1)}" width="${w}" height="2" rx="1" fill="${eh(cat.color)}" opacity="0.25"/>`;
     }).join('');
-    return this.#svgWrap(bars, `Столбчатый график категории ${cat.name}`);
+
+    const avgH = (avg / max) * usableH;
+    const avgY = (H - padY - avgH).toFixed(1);
+    const avgLine = avg > 0
+      ? `<line x1="${padX}" x2="${W - padX}" y1="${avgY}" y2="${avgY}" stroke="${eh(cat.color)}" stroke-width="1.5" stroke-dasharray="5 3" opacity="0.6"/>
+         <text x="${W - padX - 2}" y="${parseFloat(avgY) - 3}" font-size="9" text-anchor="end" fill="var(--muted)">ср.\u00a0${avg.toFixed(1)}</text>`
+      : '';
+
+    return this.#svgWrap(`${bars}${avgLine}`, ariaLabel ?? `График: ${cat.name}`);
   }
+}
+
+class CategoryEditBlock {
+  #screen;
+  #form;
+  #nameInput;
+  #iconGrid;
+  #colorGrid;
+  #radioToggle;
+  #radioBuilder;
+  #sliderToggle;
+  #sliderSub;
+  #sliderLabelInput;
+  #durToggle;
+  #selectedIcon = ICONS_POOL[0];
+  #selectedColor = COLORS_POOL[0];
+  #radioItems = ['', ''];
+  #currentCat = null;
+  #busy = false;
+
+  constructor() {
+    this.#screen = document.getElementById('screen-edit-category');
+    this.#form = this.#screen.querySelector('[data-edit-cat-form]');
+    this.#nameInput = this.#form.querySelector('#edit-cat-name');
+    this.#iconGrid = this.#form.querySelector('[data-edit-icon-grid]');
+    this.#colorGrid = this.#form.querySelector('[data-edit-color-grid]');
+    this.#radioToggle = this.#form.querySelector('[data-edit-toggle="radio"]');
+    this.#radioBuilder = this.#form.querySelector('[data-edit-radio-builder]');
+    this.#sliderToggle = this.#form.querySelector('[data-edit-toggle="slider"]');
+    this.#sliderSub = this.#form.querySelector('[data-edit-slider-sub]');
+    this.#sliderLabelInput = this.#form.querySelector('#edit-cat-slider-label');
+    this.#durToggle = this.#form.querySelector('[data-edit-toggle="duration"]');
+    this.#bind();
+    bus.on('app:screen-enter', (e) => {
+      if (e.detail.screen !== 'edit-category') return;
+      const cat = store.categoryById(e.detail.payload?.categoryId);
+      if (!cat) { bus.emit('app:navigate', { screen: 'settings' }); return; }
+      this.#populate(cat);
+    });
+  }
+
+  #renderIcons(sel) {
+    this.#iconGrid.innerHTML = ICONS_POOL.map(ic => {
+      const a = ic === sel;
+      return `<button class="icon-pick ${a ? 'is-active' : ''}" type="button" data-icon="${eh(ic)}" role="radio" aria-checked="${a}" aria-label="Иконка ${eh(ic)}">${eh(ic)}</button>`;
+    }).join('');
+  }
+
+  #renderColors(sel) {
+    this.#colorGrid.innerHTML = COLORS_POOL.map((c, i) => {
+      const a = c === sel;
+      return `<button class="color-pick ${a ? 'is-active' : ''}" type="button" data-edit-color="${eh(c)}" role="radio" aria-checked="${a}" aria-label="${eh(COLOR_NAMES[i])}" style="--c: ${eh(c)}"></button>`;
+    }).join('');
+  }
+
+  #renderRadioBuilder() {
+    const rows = this.#radioItems.map((v, i) => `
+      <div class="radio-builder-row">
+        <input class="input" type="text" maxlength="${MAX_RADIO_LABEL}" value="${ea(v)}" data-edit-radio-idx="${i}" placeholder="Вариант ${i + 1}" aria-label="Вариант ${i + 1}">
+        ${this.#radioItems.length > 2 ? `<button class="icon-btn" type="button" data-edit-radio-remove="${i}" aria-label="Удалить вариант">✕</button>` : ''}
+      </div>`).join('');
+    const addBtn = this.#radioItems.length < 5
+      ? `<button class="btn btn-ghost" type="button" data-edit-radio-add>＋ Добавить вариант</button>`
+      : '';
+    this.#radioBuilder.innerHTML = rows + addBtn;
+  }
+
+  #populate(cat) {
+    this.#currentCat = cat;
+    this.#selectedIcon = cat.icon;
+    this.#selectedColor = COLORS_POOL.includes(cat.color) ? cat.color : COLORS_POOL[0];
+    this.#nameInput.value = cat.name;
+    this.#renderIcons(this.#selectedIcon);
+    this.#renderColors(this.#selectedColor);
+
+    const hasRadio = !!(cat.hasRadio && cat.radioOptions?.length >= 2);
+    this.#radioItems = hasRadio ? [...cat.radioOptions] : ['', ''];
+    this.#radioToggle.checked = hasRadio;
+    this.#radioBuilder.hidden = !hasRadio;
+    if (hasRadio) this.#renderRadioBuilder();
+
+    this.#sliderToggle.checked = !!cat.hasSlider;
+    this.#sliderSub.hidden = !cat.hasSlider;
+    this.#sliderLabelInput.value = cat.sliderLabel || '';
+    this.#durToggle.checked = !!cat.hasDuration;
+
+    const h1 = this.#screen.querySelector('#edit-cat-title');
+    if (h1) { h1.textContent = `Редактировать «${cat.name}»`; }
+  }
+
+  #bind() {
+    this.#iconGrid.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-icon]');
+      if (!b) return;
+      this.#selectedIcon = b.dataset.icon;
+      this.#iconGrid.querySelectorAll('.icon-pick').forEach(el => {
+        const a = el.dataset.icon === this.#selectedIcon;
+        el.classList.toggle('is-active', a);
+        el.setAttribute('aria-checked', a);
+      });
+    });
+    this.#colorGrid.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-edit-color]');
+      if (!b) return;
+      this.#selectedColor = b.dataset.editColor;
+      this.#colorGrid.querySelectorAll('.color-pick').forEach(el => {
+        const a = el.dataset.editColor === this.#selectedColor;
+        el.classList.toggle('is-active', a);
+        el.setAttribute('aria-checked', a);
+      });
+    });
+    this.#radioToggle.addEventListener('change', () => {
+      this.#radioBuilder.hidden = !this.#radioToggle.checked;
+      if (this.#radioToggle.checked) this.#renderRadioBuilder();
+    });
+    this.#sliderToggle.addEventListener('change', () => {
+      this.#sliderSub.hidden = !this.#sliderToggle.checked;
+    });
+    this.#radioBuilder.addEventListener('click', (e) => {
+      if (e.target.closest('[data-edit-radio-add]') && this.#radioItems.length < 5) {
+        this.#radioItems.push('');
+        this.#renderRadioBuilder();
+      }
+      const rm = e.target.closest('[data-edit-radio-remove]');
+      if (rm && this.#radioItems.length > 2) {
+        this.#radioItems.splice(parseInt(rm.dataset.editRadioRemove, 10), 1);
+        this.#renderRadioBuilder();
+      }
+    });
+    this.#radioBuilder.addEventListener('input', (e) => {
+      const t = e.target.closest('[data-edit-radio-idx]');
+      if (!t) return;
+      this.#radioItems[parseInt(t.dataset.editRadioIdx, 10)] = t.value.slice(0, MAX_RADIO_LABEL);
+    });
+    this.#form.addEventListener('submit', this.#onSubmit);
+  }
+
+  #onSubmit = async (e) => {
+    e.preventDefault();
+    if (this.#busy || !this.#currentCat) return;
+    const name = this.#nameInput.value.trim();
+    if (!name) {
+      this.#nameInput.setAttribute('aria-invalid', 'true');
+      this.#nameInput.focus();
+      bus.emit('app:announce-assertive', { msg: 'Введи название категории' });
+      return;
+    }
+    this.#nameInput.removeAttribute('aria-invalid');
+
+    const hasRadio = this.#radioToggle.checked;
+    let radioOptions = [];
+    if (hasRadio) {
+      radioOptions = this.#radioItems.map(v => v.trim()).filter(Boolean).slice(0, 5);
+      if (radioOptions.length < 2) {
+        bus.emit('app:toast', { msg: 'Нужно минимум 2 варианта' });
+        bus.emit('app:announce-assertive', { msg: 'Заполни минимум 2 варианта радиокнопок' });
+        return;
+      }
+    }
+
+    const hasSlider = this.#sliderToggle.checked;
+    const hasDuration = this.#durToggle.checked;
+    const sliderLabel = hasSlider ? (this.#sliderLabelInput.value.trim().slice(0, 30) || 'Шкала') : '';
+
+    const updated = {
+      ...this.#currentCat,
+      name: name.slice(0, MAX_NAME),
+      icon: this.#selectedIcon,
+      color: this.#selectedColor,
+      hasTextField: true,
+      hasRadio,
+      radioOptions,
+      hasSlider,
+      sliderLabel,
+      hasDuration,
+    };
+
+    this.#busy = true;
+    try {
+      await store.updateCategory(updated);
+      bus.emit('app:toast', { msg: 'Категория обновлена' });
+      bus.emit('app:navigate', { screen: 'settings' });
+    } catch {
+      bus.emit('app:toast', { msg: 'Не удалось сохранить изменения' });
+    } finally {
+      this.#busy = false;
+    }
+  };
+}
+
+class EventEditBlock {
+  #screen;
+  #form;
+  #catInfo;
+  #fieldsHost;
+  #saveBtn;
+  #currentEvent = null;
+  #busy = false;
+
+  constructor() {
+    this.#screen = document.getElementById('screen-edit-event');
+    this.#form = this.#screen.querySelector('[data-edit-ev-form]');
+    this.#catInfo = this.#form.querySelector('[data-edit-ev-cat-info]');
+    this.#fieldsHost = this.#form.querySelector('[data-edit-ev-fields]');
+    this.#saveBtn = this.#form.querySelector('[data-action="save-edit-event"]');
+    this.#form.addEventListener('submit', this.#onSubmit);
+    this.#form.addEventListener('input', this.#onFieldInput);
+    bus.on('app:screen-enter', (e) => {
+      if (e.detail.screen !== 'edit-event') return;
+      const ev = store.events.find(v => v.id === e.detail.payload?.eventId);
+      if (!ev) { bus.emit('app:navigate', { screen: 'history' }); return; }
+      this.#populate(ev);
+    });
+  }
+
+  #populate(ev) {
+    this.#currentEvent = ev;
+    this.#saveBtn.disabled = false;
+    const cat = store.categoryById(ev.categoryId);
+    const name = cat?.name ?? ev.categorySnapshot?.name ?? 'Категория';
+    const icon = cat?.icon ?? ev.categorySnapshot?.icon ?? '•';
+    const color = cat?.color ?? ev.categorySnapshot?.color ?? '#ddd';
+    const dayStr = formatDateLabel(isoDay(ev.timestamp));
+    const timeStr = formatTime(ev.timestamp);
+
+    this.#catInfo.innerHTML = `
+      <div class="event-cat-display">
+        <div class="event-ico" style="--ev-c: ${eh(color)}55" aria-hidden="true">${eh(icon)}</div>
+        <div style="min-inline-size:0;flex:1">
+          <div style="font-weight:600;font-size:.95rem">${eh(name)}</div>
+          <div style="font-size:.78rem;color:var(--muted);margin-block-start:2px">${eh(dayStr)}, ${eh(timeStr)}</div>
+        </div>
+      </div>`;
+
+    this.#renderFields(cat, ev);
+  }
+
+  #renderFields(cat, ev) {
+    if (!cat) {
+      this.#fieldsHost.innerHTML = `<p class="hint">Категория была удалена — редактирование полей недоступно.</p>`;
+      this.#saveBtn.disabled = true;
+      return;
+    }
+    const parts = [];
+
+    if (cat.hasTextField) {
+      const val = ev.text ?? '';
+      parts.push(`
+        <label class="field-label" for="edit-ev-text">Заметка</label>
+        <textarea class="input" id="edit-ev-text" maxlength="${MAX_TEXT}" rows="3" data-ev-field="text">${ea(val)}</textarea>
+        <div class="char-counter" data-ev-counter>${val.length} / ${MAX_TEXT}</div>`);
+    }
+
+    if (cat.hasRadio && cat.radioOptions?.length) {
+      parts.push(`<span class="field-label">Вариант</span><div class="chips" role="radiogroup" aria-label="Вариант">`);
+      cat.radioOptions.forEach(opt => {
+        const checked = ev.radioValue === opt ? 'checked' : '';
+        parts.push(`<label class="chip"><input type="radio" name="edit-ev-radio" value="${eh(opt)}" ${checked}>${eh(opt)}</label>`);
+      });
+      parts.push(`</div>`);
+    }
+
+    if (cat.hasSlider) {
+      const val = Number.isFinite(ev.sliderValue) ? ev.sliderValue : 3;
+      const lbl = cat.sliderLabel || 'Шкала';
+      parts.push(`
+        <div class="slider-control">
+          <label class="field-label" for="edit-ev-slider">${eh(lbl)}: <output data-ev-slider-out>${val}</output></label>
+          <input type="range" id="edit-ev-slider" min="1" max="5" step="1" value="${val}" data-ev-field="slider">
+          <div class="slider-marks"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div>
+        </div>`);
+    }
+
+    if (cat.hasDuration) {
+      const mins = parseDuration(ev.durationValue ?? '') ?? 0;
+      const h = Math.floor(mins / 60), m = mins % 60;
+      parts.push(`
+        <span class="field-label">Длительность</span>
+        <div class="duration-row">
+          <label><span class="sub-label">Часы</span><input class="input" type="number" min="0" max="48" inputmode="numeric" data-ev-field="dur-h" placeholder="0" value="${h || ''}"></label>
+          <label><span class="sub-label">Минуты</span><input class="input" type="number" min="0" max="59" inputmode="numeric" data-ev-field="dur-m" placeholder="0" value="${m || ''}"></label>
+        </div>`);
+    }
+
+    this.#fieldsHost.innerHTML = parts.join('');
+  }
+
+  #onFieldInput = (e) => {
+    const t = e.target;
+    if (t.dataset.evField === 'text') {
+      const c = this.#fieldsHost.querySelector('[data-ev-counter]');
+      if (c) c.textContent = `${t.value.length} / ${MAX_TEXT}`;
+    } else if (t.dataset.evField === 'slider') {
+      const out = this.#fieldsHost.querySelector('[data-ev-slider-out]');
+      if (out) out.textContent = t.value;
+    }
+  };
+
+  #onSubmit = async (e) => {
+    e.preventDefault();
+    if (this.#busy || !this.#currentEvent) return;
+    const cat = store.categoryById(this.#currentEvent.categoryId);
+    if (!cat) return;
+
+    this.#busy = true;
+    this.#saveBtn.disabled = true;
+    try {
+      const ev = structuredClone(this.#currentEvent);
+
+      if (cat.hasTextField) {
+        const raw = this.#fieldsHost.querySelector('[data-ev-field="text"]')?.value?.trim() ?? '';
+        if (raw) ev.text = raw.slice(0, MAX_TEXT);
+        else delete ev.text;
+      }
+
+      if (cat.hasRadio) {
+        const checked = this.#fieldsHost.querySelector('input[name="edit-ev-radio"]:checked');
+        if (checked) ev.radioValue = checked.value;
+        else delete ev.radioValue;
+      }
+
+      if (cat.hasSlider) {
+        const s = parseInt(this.#fieldsHost.querySelector('[data-ev-field="slider"]')?.value ?? '', 10);
+        if (Number.isFinite(s)) ev.sliderValue = clamp(s, 1, 5);
+      }
+
+      if (cat.hasDuration) {
+        const rH = parseInt(this.#fieldsHost.querySelector('[data-ev-field="dur-h"]')?.value ?? '', 10);
+        const rM = parseInt(this.#fieldsHost.querySelector('[data-ev-field="dur-m"]')?.value ?? '', 10);
+        const totalMin = (Number.isFinite(rH) ? Math.max(0, rH) : 0) * 60 + (Number.isFinite(rM) ? Math.max(0, rM) : 0);
+        if (totalMin > 0) ev.durationValue = `${Math.floor(totalMin / 60)},${totalMin % 60}`;
+        else delete ev.durationValue;
+      }
+
+      await store.updateEvent(ev);
+      bus.emit('app:toast', { msg: 'Запись обновлена' });
+      bus.emit('app:navigate', { screen: 'history' });
+    } catch {
+      bus.emit('app:toast', { msg: 'Не удалось сохранить запись' });
+    } finally {
+      this.#busy = false;
+      this.#saveBtn.disabled = false;
+    }
+  };
 }
 
 class SettingsBlock {
@@ -1721,12 +2219,20 @@ class CategoryDeleteBlock {
           <span>${eh(c.name)}</span>
           <span class="category-row-tag">${c.type === 'built-in' ? 'Встроенная' : 'Своя'}</span>
         </span>
-        <button class="icon-btn" type="button" data-del-cat="${eh(c.id)}" aria-label="Удалить категорию «${eh(c.name)}»" ${lastOne ? 'disabled' : ''}>✕</button>
+        <div class="category-row-actions">
+          <button class="icon-btn" type="button" data-edit-cat="${eh(c.id)}" aria-label="Редактировать категорию «${eh(c.name)}»">✏</button>
+          <button class="icon-btn" type="button" data-del-cat="${eh(c.id)}" aria-label="Удалить категорию «${eh(c.name)}»" ${lastOne ? 'disabled' : ''}>✕</button>
+        </div>
       </li>
     `).join('');
   }
 
   #onClick = (e) => {
+    const editBtn = e.target.closest('[data-edit-cat]');
+    if (editBtn) {
+      bus.emit('app:navigate', { screen: 'edit-category', payload: { categoryId: editBtn.dataset.editCat } });
+      return;
+    }
     const b = e.target.closest('[data-del-cat]');
     if (!b) return;
     const id = b.dataset.delCat;
@@ -1771,6 +2277,8 @@ class CategoryDeleteBlock {
   new ChartsBlock();
   new SettingsBlock();
   new CategoryDeleteBlock();
+  new CategoryEditBlock();
+  new EventEditBlock();
 
   const initial = store.settings.onboardingSeen ? 'home' : 'onboarding';
   history.replaceState({ screen: initial }, '', '#' + initial);

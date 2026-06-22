@@ -54,6 +54,20 @@
       </form>
     </section>
 
+    <section id="screen-edit-event" class="screen" hidden aria-labelledby="edit-ev-title">
+      <header class="screen-head">
+        <button class="icon-btn" type="button" data-action="back" aria-label="Назад">←</button>
+        <h1 id="edit-ev-title">Редактировать запись</h1>
+      </header>
+      <form class="form" data-edit-ev-form novalidate>
+        <div class="card" data-edit-ev-cat-info></div>
+        <div class="card" data-edit-ev-fields></div>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit" data-action="save-edit-event">Сохранить</button>
+        </div>
+      </form>
+    </section>
+
     <section id="screen-constructor" class="screen" hidden aria-labelledby="ctor-title">
       <header class="screen-head">
         <button class="icon-btn" type="button" data-action="back" aria-label="Назад">←</button>
@@ -95,6 +109,51 @@
         </div>
         <div class="form-actions">
           <button class="btn btn-primary" type="submit">Создать категорию</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="screen-edit-category" class="screen" hidden aria-labelledby="edit-cat-title">
+      <header class="screen-head">
+        <button class="icon-btn" type="button" data-action="back" aria-label="Назад">←</button>
+        <h1 id="edit-cat-title">Редактировать категорию</h1>
+      </header>
+      <form class="form" data-edit-cat-form novalidate>
+        <div class="card">
+          <label class="field-label" for="edit-cat-name">Название</label>
+          <input class="input" type="text" id="edit-cat-name" maxlength="50" required aria-required="true" autocomplete="off" inputmode="text" placeholder="Название категории">
+        </div>
+        <div class="card">
+          <h2 class="field-label">Иконка</h2>
+          <div class="icon-grid" role="radiogroup" aria-label="Выбор иконки" data-edit-icon-grid></div>
+        </div>
+        <div class="card">
+          <h2 class="field-label">Цвет</h2>
+          <div class="color-grid" role="radiogroup" aria-label="Выбор цвета" data-edit-color-grid></div>
+        </div>
+        <div class="card">
+          <h2 class="field-label">Дополнительные поля</h2>
+          <p class="hint">Текстовое поле включено всегда. Остальные — по желанию.</p>
+          <label class="switch-row">
+            <span>Радиокнопки (варианты выбора)</span>
+            <input type="checkbox" role="switch" data-edit-toggle="radio">
+          </label>
+          <div class="radio-builder" data-edit-radio-builder hidden></div>
+          <label class="switch-row">
+            <span>Шкала 1–5</span>
+            <input type="checkbox" role="switch" data-edit-toggle="slider">
+          </label>
+          <div class="sub-field" data-edit-slider-sub hidden>
+            <label class="field-label" for="edit-cat-slider-label">Подпись шкалы</label>
+            <input class="input" type="text" id="edit-cat-slider-label" maxlength="30" placeholder="Например, Интенсивность">
+          </div>
+          <label class="switch-row">
+            <span>Длительность (часы, минуты)</span>
+            <input type="checkbox" role="switch" data-edit-toggle="duration">
+          </label>
+        </div>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit">Сохранить изменения</button>
         </div>
       </form>
     </section>
